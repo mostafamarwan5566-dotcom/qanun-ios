@@ -41,7 +41,7 @@ final class MirrorSession: ObservableObject {
         let index = row * puzzle.size + col
         guard case .mirror(let state) = cells[index] else { return }
 
-        cells[index] = .mirror((state + 1) % 4)
+        cells[index] = .mirror((state + 1) % 2)
         moves += 1
         hintIndex = nil
 
@@ -287,17 +287,10 @@ struct MirrorGameView: View {
                     }
                     var line = Path()
                     let inset = cellSide * 0.2
-                    switch state {
-                    case 0:
-                        line.move(to: CGPoint(x: rect.minX + inset, y: rect.midY))
-                        line.addLine(to: CGPoint(x: rect.maxX - inset, y: rect.midY))
-                    case 1:
+                    if state == 0 {
                         line.move(to: CGPoint(x: rect.minX + inset, y: rect.maxY - inset))
                         line.addLine(to: CGPoint(x: rect.maxX - inset, y: rect.minY + inset))
-                    case 2:
-                        line.move(to: CGPoint(x: rect.midX, y: rect.minY + inset))
-                        line.addLine(to: CGPoint(x: rect.midX, y: rect.maxY - inset))
-                    default:
+                    } else {
                         line.move(to: CGPoint(x: rect.minX + inset, y: rect.minY + inset))
                         line.addLine(to: CGPoint(x: rect.maxX - inset, y: rect.maxY - inset))
                     }
@@ -376,7 +369,7 @@ struct MirrorGameView: View {
             Text("إزاي المرايا بتلف؟")
                 .font(.caption.weight(.bold))
                 .foregroundColor(.white)
-            Text("كل ضغطة بتلف المرآة 45°: «—» تعكس الشعاع العمودي وتعدّي الأفقي، «/» و«\\» بيحوّلوا الشعاع 90°، «|» تعكس الأفقي وتعدّي العمودي. الماسة الذهبية بتقسّم الشعاع لاتجاهين — وصّل كل الأهداف.")
+            Text("كل ضغطة بتلف المرآة 90° بين «/» و«\\» (تحويل الشعاع 90°). الماسة الذهبية بتقسّم الشعاع لاتجاهين — وصّل كل الأهداف بألوانها.")
                 .font(.caption2)
                 .foregroundColor(QTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)

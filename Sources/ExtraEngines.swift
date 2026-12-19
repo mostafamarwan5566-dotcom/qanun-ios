@@ -12,7 +12,7 @@ struct GridPoint: Equatable {
 enum LaserCell: Equatable {
     case empty
     case wall
-    case mirror(Int) // 0 = horizontal, 1 = "/", 2 = vertical, 3 = "\"
+    case mirror(Int) // 0 = "/", 1 = "\"
     case splitter(Bool) // true = "/" orientation (reflected branch turns like "/"), straight branch passes
     case emitter(Int, Int) // direction (0 up, 1 right, 2 down, 3 left), color
     case target(Int) // color
@@ -50,24 +50,7 @@ func backslashNext(_ dir: Int) -> Int {
 }
 
 func mirrorNext(state: Int, incoming: Int) -> Int {
-    switch state {
-    case 0:
-        switch incoming {
-        case 0: return 2
-        case 2: return 0
-        default: return incoming
-        }
-    case 1:
-        return slashNext(incoming)
-    case 2:
-        switch incoming {
-        case 1: return 3
-        case 3: return 1
-        default: return incoming
-        }
-    default:
-        return backslashNext(incoming)
-    }
+    state == 0 ? slashNext(incoming) : backslashNext(incoming)
 }
 
 func traceBeams(cells: [LaserCell], size: Int) -> BeamResult {
@@ -158,7 +141,7 @@ struct MirrorGenerator {
             size = 9
         }
 
-        let turns = min(8, 2 + level / 2 + (level >= 10 ? 1 : 0))
+        let turns = min(9, 2 + level / 2 + (level >= 10 ? 1 : 0))
 
         for _ in 0..<180 {
             if let puzzle = build(size: size, level: level, turns: turns) {
@@ -293,7 +276,7 @@ struct MirrorGenerator {
                 cells[branchTarget] = .target(color)
                 targets.append(branchTarget)
             } else {
-                let state = slashNext(dir) == newDir ? 1 : 3
+                let state = slashNext(dir) == newDir ? 0 : 1
                 cells[index] = .mirror(state)
                 solution[index] = state
             }
@@ -382,13 +365,13 @@ struct MirrorGenerator {
 
         var scrambled = cells
         for index in solution.keys {
-            scrambled[index] = .mirror(Int.random(in: 0...3, using: &rng))
+            scrambled[index] = .mirror(Int.random(in: 0...1, using: &rng))
         }
         let scrambledResult = traceBeams(cells: scrambled, size: size)
         if allTargets.allSatisfy({ scrambledResult.hitTargets.contains($0) }) {
             if let firstIndex = solution.keys.sorted().first {
                 for _ in 0..<4 {
-                    scrambled[firstIndex] = .mirror(Int.random(in: 0...3, using: &rng))
+                    scrambled[firstIndex] = .mirror(Int.random(in: 0...1, using: &rng))
                     let retry = traceBeams(cells: scrambled, size: size)
                     if !allTargets.allSatisfy({ retry.hitTargets.contains($0) }) { break }
                 }
@@ -419,7 +402,7 @@ struct MirrorGenerator {
         return MirrorPuzzle(
             size: side,
             cells: cells,
-            solution: [mirrorIndex: 3],
+            solution: [mirrorIndex: 1],
             emitterIndices: [emitter],
             targetIndices: [target],
             level: level
