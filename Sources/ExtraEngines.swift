@@ -12,14 +12,21 @@ struct GridPoint: Equatable {
 enum LaserCell: Equatable {
     case empty
     case wall
-    case mirror(Bool) // true = "/", false = "\"
-    case emitter(Int) // 0 up, 1 right, 2 down, 3 left
-    case target
+    case mirror(Int) // 0 = horizontal, 1 = "/", 2 = vertical, 3 = "\"
+    case splitter(Bool) // true = "/" orientation (reflected branch turns like "/"), straight branch passes
+    case emitter(Int, Int) // direction (0 up, 1 right, 2 down, 3 left), color
+    case target(Int) // color
+}
+
+struct BeamSegment: Equatable {
+    let from: GridPoint
+    let to: GridPoint
+    let color: Int
 }
 
 struct BeamResult: Equatable {
-    let path: [GridPoint]
-    let hitTarget: Bool
+    let segments: [BeamSegment]
+    let hitTargets: Set<Int>
 }
 
 let laserDirs = [(-1, 0), (0, 1), (1, 0), (0, -1)]
@@ -42,45 +49,93 @@ func backslashNext(_ dir: Int) -> Int {
     }
 }
 
-func traceBeam(cells: [LaserCell], size: Int, emitter: Int) -> BeamResult {
-    guard emitter >= 0, emitter < cells.count, case .emitter(let startDir) = cells[emitter] else {
-        return BeamResult(path: [], hitTarget: false)
+func mirrorNext(state: Int, incoming: Int) -> Int {
+    switch state {
+    case 0:
+        switch incoming {
+        case 0: return 2
+        case 2: return 0
+        default: return incoming
+        }
+    case 1:
+        return slashNext(incoming)
+    case 2:
+        switch incoming {
+        case 1: return 3
+        case 3: return 1
+        default: return incoming
+        }
+    default:
+        return backslashNext(incoming)
     }
+}
 
-    var r = emitter / size
-    var c = emitter % size
-    var dir = startDir
-    var path: [GridPoint] = [GridPoint(r: r, c: c)]
-    var steps = 0
+func traceBeams(cells: [LaserCell], size: Int) -> BeamResult {
+    var queue: [(r: Int, c: Int, dir: Int, color: Int)] = []
+    var segments: [BeamSegment] = []
+    var hit = Set<Int>()
+    var visited = Set<Int>()
 
-    while steps < 400 {
-        steps += 1
-        r += laserDirs[dir].0
-        c += laserDirs[dir].1
-        guard r >= 0, r < size, c >= 0, c < size else { break }
-        path.append(GridPoint(r: r, c: c))
-
-        switch cells[r * size + c] {
-        case .wall:
-            return BeamResult(path: path, hitTarget: false)
-        case .target:
-            return BeamResult(path: path, hitTarget: true)
-        case .mirror(let slash):
-            dir = slash ? slashNext(dir) : backslashNext(dir)
-        default:
-            break
+    for index in 0..<cells.count {
+        if case .emitter(let dir, let color) = cells[index] {
+            queue.append((index / size, index % size, dir, color))
         }
     }
 
-    return BeamResult(path: path, hitTarget: false)
+    func push(_ r: Int, _ c: Int, _ dir: Int, _ color: Int) {
+        let key = (((r * size + c) * 4 + dir) * 4) + (color % 4)
+        if visited.contains(key) { return }
+        visited.insert(key)
+        queue.append((r, c, dir, color))
+    }
+
+    var steps = 0
+    while !queue.isEmpty && steps < 6000 {
+        steps += 1
+        let ray = queue.removeFirst()
+        let nr = ray.r + laserDirs[ray.dir].0
+        let nc = ray.c + laserDirs[ray.dir].1
+        guard nr >= 0, nr < size, nc >= 0, nc < size else { continue }
+
+        segments.append(
+            BeamSegment(
+                from: GridPoint(r: ray.r, c: ray.c),
+                to: GridPoint(r: nr, c: nc),
+                color: ray.color
+            )
+        )
+
+        let index = nr * size + nc
+        switch cells[index] {
+        case .wall:
+            continue
+        case .target(let color):
+            if color == ray.color || color < 0 {
+                hit.insert(index)
+            }
+            continue
+        case .mirror(let state):
+            push(nr, nc, mirrorNext(state: state, incoming: ray.dir), ray.color)
+        case .splitter(let slash):
+            push(nr, nc, ray.dir, ray.color)
+            let reflected = slash ? slashNext(ray.dir) : backslashNext(ray.dir)
+            push(nr, nc, reflected, ray.color)
+        case .emitter:
+            continue
+        case .empty:
+            push(nr, nc, ray.dir, ray.color)
+        }
+    }
+
+    return BeamResult(segments: segments, hitTargets: hit)
 }
 
 struct MirrorPuzzle {
     let size: Int
     let cells: [LaserCell]
-    let solution: [Int: Bool]
-    let emitterIndex: Int
-    let targetIndex: Int
+    let solution: [Int: Int]
+    let emitterIndices: [Int]
+    let targetIndices: [Int]
     let level: Int
 }
 
@@ -92,149 +147,281 @@ struct MirrorGenerator {
     }
 
     mutating func next(level: Int) -> MirrorPuzzle {
-        let size = level <= 3 ? 6 : (level <= 8 ? 7 : 8)
-        let turns = min(6, 2 + level / 3)
+        let size: Int
+        if level <= 2 {
+            size = 6
+        } else if level <= 6 {
+            size = 7
+        } else if level <= 12 {
+            size = 8
+        } else {
+            size = 9
+        }
 
-        for _ in 0..<100 {
-            if let puzzle = build(size: size, turns: turns, level: level) {
+        let turns = min(8, 2 + level / 2 + (level >= 10 ? 1 : 0))
+
+        for _ in 0..<180 {
+            if let puzzle = build(size: size, level: level, turns: turns) {
                 return puzzle
             }
         }
-
         return fallback(size: size, level: level)
     }
 
-    private mutating func build(size: Int, turns: Int, level: Int) -> MirrorPuzzle? {
-        var cells = [LaserCell](repeating: .empty, count: size * size)
-        var pathCells = Set<Int>()
-
-        let side = Int.random(in: 0..<4, using: &rng)
-        var er = 0
-        var ec = 0
-        var dir = 0
-        switch side {
-        case 0:
-            er = 0
-            ec = Int.random(in: 1..<(size - 1), using: &rng)
-            dir = 2
-        case 1:
-            er = size - 1
-            ec = Int.random(in: 1..<(size - 1), using: &rng)
-            dir = 0
-        case 2:
-            er = Int.random(in: 1..<(size - 1), using: &rng)
-            ec = 0
-            dir = 1
-        default:
-            er = Int.random(in: 1..<(size - 1), using: &rng)
-            ec = size - 1
-            dir = 3
+    private mutating func randomBorderStart(
+        size: Int,
+        cells: [LaserCell],
+        forbidden: Set<Int>
+    ) -> (Int, Int, Int)? {
+        var options: [(Int, Int, Int)] = []
+        for c in 1..<(size - 1) {
+            if cells[c] == .empty && !forbidden.contains(c) {
+                options.append((0, c, 2))
+            }
+            let bottom = (size - 1) * size + c
+            if cells[bottom] == .empty && !forbidden.contains(bottom) {
+                options.append((size - 1, c, 0))
+            }
         }
+        for r in 1..<(size - 1) {
+            let left = r * size
+            if cells[left] == .empty && !forbidden.contains(left) {
+                options.append((r, 0, 1))
+            }
+            let right = r * size + (size - 1)
+            if cells[right] == .empty && !forbidden.contains(right) {
+                options.append((r, size - 1, 3))
+            }
+        }
+        return options.randomElement(using: &rng)
+    }
 
-        let emitterIndex = er * size + ec
-        cells[emitterIndex] = .emitter(dir)
-        pathCells.insert(emitterIndex)
+    private mutating func buildPath(
+        cells: inout [LaserCell],
+        size: Int,
+        start: (Int, Int, Int),
+        color: Int,
+        turns: Int,
+        splitterTurns: Set<Int>,
+        forbiddenForObjects: Set<Int>
+    ) -> (path: Set<Int>, solution: [Int: Int], targets: [Int], emitters: [Int])? {
+        var path = Set<Int>()
+        var solution: [Int: Int] = [:]
+        var targets: [Int] = []
+        let emitterIndex = start.0 * size + start.1
+        guard cells[emitterIndex] == .empty, !forbiddenForObjects.contains(emitterIndex) else { return nil }
 
-        var r = er
-        var c = ec
-        var solution: [Int: Bool] = [:]
-        var targetIndex = -1
+        cells[emitterIndex] = .emitter(start.2, color)
+        path.insert(emitterIndex)
+
+        var r = start.0
+        var c = start.1
+        var dir = start.2
 
         for segment in 0...turns {
-            let length = Int.random(in: 2...4, using: &rng)
-            for step in 0..<length {
+            var maxSteps = 0
+            var tr = r
+            var tc = c
+            while maxSteps < 4 {
+                let nr = tr + laserDirs[dir].0
+                let nc = tc + laserDirs[dir].1
+                guard nr >= 0, nr < size, nc >= 0, nc < size else { break }
+                let nindex = nr * size + nc
+                guard cells[nindex] == .empty, !path.contains(nindex) else { break }
+                tr = nr
+                tc = nc
+                maxSteps += 1
+            }
+            guard maxSteps >= 1 else { return nil }
+
+            let length = maxSteps == 1 ? 1 : Int.random(in: 1...maxSteps, using: &rng)
+
+            for _ in 0..<length {
                 r += laserDirs[dir].0
                 c += laserDirs[dir].1
-                guard r >= 0, r < size, c >= 0, c < size else { return nil }
-                let index = r * size + c
-                guard cells[index] == .empty, !pathCells.contains(index) else { return nil }
-
-                if segment == turns && step == length - 1 {
-                    cells[index] = .target
-                    targetIndex = index
-                }
-                pathCells.insert(index)
+                path.insert(r * size + c)
             }
 
-            if segment < turns {
+            if segment == turns {
                 let index = r * size + c
-                guard cells[index] == .empty else { return nil }
+                guard !forbiddenForObjects.contains(index) else { return nil }
+                cells[index] = .target(color)
+                targets.append(index)
+                break
+            }
 
-                // At the end of a segment we might be on a cell that we already
-                // marked as part of the path; placing a mirror there is fine as
-                // long as it is not the emitter and not the target.
-                guard index != emitterIndex, index != targetIndex else { return nil }
+            let index = r * size + c
+            guard !forbiddenForObjects.contains(index), index != emitterIndex else { return nil }
 
-                let newDir: Int
-                if Bool.random(using: &rng) {
-                    newDir = (dir + 1) % 4
-                } else {
-                    newDir = (dir + 3) % 4
+            var options: [Int] = []
+            for candidate in [(dir + 1) % 4, (dir + 3) % 4] {
+                let nr = r + laserDirs[candidate].0
+                let nc = c + laserDirs[candidate].1
+                guard nr >= 0, nr < size, nc >= 0, nc < size else { continue }
+                let nindex = nr * size + nc
+                if cells[nindex] == .empty && !path.contains(nindex) {
+                    options.append(candidate)
                 }
+            }
+            guard let newDir = options.randomElement(using: &rng) else { return nil }
+
+            if splitterTurns.contains(segment) {
                 let orientation = slashNext(dir) == newDir
-                cells[index] = .mirror(orientation)
-                solution[index] = orientation
-                dir = newDir
+
+                var branchCells: [Int] = []
+                var br = r
+                var bc = c
+                while branchCells.count < 4 {
+                    let nr = br + laserDirs[dir].0
+                    let nc = bc + laserDirs[dir].1
+                    guard nr >= 0, nr < size, nc >= 0, nc < size else { break }
+                    let bindex = nr * size + nc
+                    guard cells[bindex] == .empty, !path.contains(bindex) else { break }
+                    br = nr
+                    bc = nc
+                    branchCells.append(bindex)
+                }
+                guard !branchCells.isEmpty else { return nil }
+                let branchLength = Int.random(in: 1...branchCells.count, using: &rng)
+                let branchTarget = branchCells[branchLength - 1]
+                guard !forbiddenForObjects.contains(branchTarget) else { return nil }
+
+                cells[index] = .splitter(orientation)
+                for step in 0..<branchLength {
+                    path.insert(branchCells[step])
+                }
+                cells[branchTarget] = .target(color)
+                targets.append(branchTarget)
+            } else {
+                let state = slashNext(dir) == newDir ? 1 : 3
+                cells[index] = .mirror(state)
+                solution[index] = state
+            }
+            dir = newDir
+        }
+
+        guard !targets.isEmpty else { return nil }
+        return (path, solution, targets, [emitterIndex])
+    }
+
+    private mutating func build(size: Int, level: Int, turns: Int) -> MirrorPuzzle? {
+        var cells = [LaserCell](repeating: .empty, count: size * size)
+        var allPath = Set<Int>()
+        var solution: [Int: Int] = [:]
+        var allTargets: [Int] = []
+        var allEmitters: [Int] = []
+
+        guard let startA = randomBorderStart(size: size, cells: cells, forbidden: []) else { return nil }
+
+        var splitterTurns = Set<Int>()
+        if level >= 4 && turns >= 1 {
+            splitterTurns.insert(Int.random(in: 0..<turns, using: &rng))
+        }
+        if level >= 10 && turns >= 4 && Bool.random(using: &rng) {
+            var second = Int.random(in: 0..<turns, using: &rng)
+            if splitterTurns.contains(second) {
+                second = (second + 1) % turns
+            }
+            splitterTurns.insert(second)
+        }
+
+        guard let pathA = buildPath(
+            cells: &cells,
+            size: size,
+            start: startA,
+            color: 0,
+            turns: turns,
+            splitterTurns: splitterTurns,
+            forbiddenForObjects: []
+        ) else { return nil }
+
+        allPath.formUnion(pathA.path)
+        solution.merge(pathA.solution) { _, new in new }
+        allTargets.append(contentsOf: pathA.targets)
+        allEmitters.append(contentsOf: pathA.emitters)
+
+        let wantSecond = level >= 7 && (level >= 10 || Bool.random(using: &rng))
+        if wantSecond {
+            let secondTurns = min(4, max(2, turns - 1))
+            for _ in 0..<30 {
+                guard let startB = randomBorderStart(size: size, cells: cells, forbidden: allPath) else { break }
+                var cellsCopy = cells
+                if let pathB = buildPath(
+                    cells: &cellsCopy,
+                    size: size,
+                    start: startB,
+                    color: 1,
+                    turns: secondTurns,
+                    splitterTurns: [],
+                    forbiddenForObjects: allPath
+                ) {
+                    cells = cellsCopy
+                    allPath.formUnion(pathB.path)
+                    solution.merge(pathB.solution) { _, new in new }
+                    allTargets.append(contentsOf: pathB.targets)
+                    allEmitters.append(contentsOf: pathB.emitters)
+                    break
+                }
             }
         }
 
-        guard targetIndex >= 0 else { return nil }
-        guard traceBeam(cells: cells, size: size, emitter: emitterIndex).hitTarget else { return nil }
-
-        // Walls only on cells the solved beam never touches.
-        let wallCount = min(7, 1 + size / 2)
-        var attempts = 0
+        let wallCount = min(12, 2 + size / 2 + level / 4)
         var placedWalls = 0
-        while placedWalls < wallCount && attempts < 80 {
+        var attempts = 0
+        while placedWalls < wallCount && attempts < 90 {
             attempts += 1
             let index = Int.random(in: 0..<(size * size), using: &rng)
-            if cells[index] == .empty && !pathCells.contains(index) && index != emitterIndex && index != targetIndex {
+            if cells[index] == .empty && !allPath.contains(index) {
                 cells[index] = .wall
                 placedWalls += 1
             }
         }
 
-        // Scramble the mirrors so the puzzle starts unsolved.
+        let result = traceBeams(cells: cells, size: size)
+        guard allTargets.allSatisfy({ result.hitTargets.contains($0) }) else { return nil }
+
         var scrambled = cells
         for index in solution.keys {
-            scrambled[index] = .mirror(Bool.random(using: &rng))
+            scrambled[index] = .mirror(Int.random(in: 0...3, using: &rng))
         }
-
-        if traceBeam(cells: scrambled, size: size, emitter: emitterIndex).hitTarget {
-            if let first = solution.keys.sorted().first, case .mirror(let value) = scrambled[first] {
-                scrambled[first] = .mirror(!value)
+        let scrambledResult = traceBeams(cells: scrambled, size: size)
+        if allTargets.allSatisfy({ scrambledResult.hitTargets.contains($0) }) {
+            if let firstIndex = solution.keys.sorted().first {
+                for _ in 0..<4 {
+                    scrambled[firstIndex] = .mirror(Int.random(in: 0...3, using: &rng))
+                    let retry = traceBeams(cells: scrambled, size: size)
+                    if !allTargets.allSatisfy({ retry.hitTargets.contains($0) }) { break }
+                }
             }
-        }
-
-        guard !traceBeam(cells: scrambled, size: size, emitter: emitterIndex).hitTarget else {
-            return nil
+            let finalCheck = traceBeams(cells: scrambled, size: size)
+            if allTargets.allSatisfy({ finalCheck.hitTargets.contains($0) }) { return nil }
         }
 
         return MirrorPuzzle(
             size: size,
             cells: scrambled,
             solution: solution,
-            emitterIndex: emitterIndex,
-            targetIndex: targetIndex,
+            emitterIndices: allEmitters,
+            targetIndices: allTargets,
             level: level
         )
     }
 
     private func fallback(size: Int, level: Int) -> MirrorPuzzle {
-        let side = max(4, size)
+        let side = max(5, size)
         var cells = [LaserCell](repeating: .empty, count: side * side)
         let emitter = 0
-        let mirror = 2 * side
+        let mirrorIndex = 2 * side
         let target = 2 * side + 3
-        cells[emitter] = .emitter(2)
-        cells[mirror] = .mirror(true) // scrambled: should be false
-        cells[target] = .target
+        cells[emitter] = .emitter(2, 0)
+        cells[mirrorIndex] = .mirror(0)
+        cells[target] = .target(0)
         return MirrorPuzzle(
             size: side,
             cells: cells,
-            solution: [mirror: false],
-            emitterIndex: emitter,
-            targetIndex: target,
+            solution: [mirrorIndex: 3],
+            emitterIndices: [emitter],
+            targetIndices: [target],
             level: level
         )
     }

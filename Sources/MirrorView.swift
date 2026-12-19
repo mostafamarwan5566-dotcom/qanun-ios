@@ -1,6 +1,14 @@
 import Combine
 import SwiftUI
 
+func laserColor(_ index: Int) -> Color {
+    switch ((index % 3) + 3) % 3 {
+    case 0: return QTheme.accent
+    case 1: return Color(red: 0.96, green: 0.42, blue: 0.70)
+    default: return Color(red: 1.0, green: 0.72, blue: 0.25)
+    }
+}
+
 final class MirrorSession: ObservableObject {
     @Published var puzzle: MirrorPuzzle
     @Published var cells: [LaserCell]
@@ -20,17 +28,25 @@ final class MirrorSession: ObservableObject {
     }
 
     var beam: BeamResult {
-        traceBeam(cells: cells, size: puzzle.size, emitter: puzzle.emitterIndex)
+        traceBeams(cells: cells, size: puzzle.size)
+    }
+
+    var hitCount: Int {
+        let result = beam
+        return puzzle.targetIndices.filter { result.hitTargets.contains($0) }.count
     }
 
     func tap(_ row: Int, _ col: Int) {
         guard !solved, row >= 0, col >= 0, row < puzzle.size, col < puzzle.size else { return }
         let index = row * puzzle.size + col
-        guard case .mirror(let orientation) = cells[index] else { return }
-        cells[index] = .mirror(!orientation)
+        guard case .mirror(let state) = cells[index] else { return }
+
+        cells[index] = .mirror((state + 1) % 4)
         moves += 1
         hintIndex = nil
-        if traceBeam(cells: cells, size: puzzle.size, emitter: puzzle.emitterIndex).hitTarget {
+
+        let result = traceBeams(cells: cells, size: puzzle.size)
+        if puzzle.targetIndices.allSatisfy({ result.hitTargets.contains($0) }) {
             solved = true
             let best = UserDefaults.standard.integer(forKey: "mirror.bestLevel")
             if level > best {
@@ -88,11 +104,7 @@ struct MirrorGameView: View {
                             solvedCard
                         } else {
                             controls
-                            Text("دوس على أي مرآة عشان تلفّها 90° — وصّل الشعاع السماوي للمرمى الأخضر.")
-                                .font(.caption)
-                                .foregroundColor(QTheme.muted)
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
+                            helpCard
                         }
                     }
                     .padding(.horizontal, 16)
@@ -127,16 +139,29 @@ struct MirrorGameView: View {
 
             Spacer()
 
-            HStack(spacing: 4) {
-                Image(systemName: "trophy.fill")
-                    .font(.caption2)
-                Text("\(bestLevel)")
-                    .font(.caption.weight(.bold))
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    Image(systemName: "scope")
+                        .font(.caption2)
+                    Text("\(session.hitCount)/\(session.puzzle.targetIndices.count)")
+                        .font(.caption.weight(.bold))
+                }
+                .foregroundColor(QTheme.good)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(QTheme.good.opacity(0.12), in: Capsule())
+
+                HStack(spacing: 4) {
+                    Image(systemName: "trophy.fill")
+                        .font(.caption2)
+                    Text("\(bestLevel)")
+                        .font(.caption.weight(.bold))
+                }
+                .foregroundColor(QTheme.warn)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(QTheme.warn.opacity(0.12), in: Capsule())
             }
-            .foregroundColor(QTheme.warn)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(QTheme.warn.opacity(0.12), in: Capsule())
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -177,10 +202,10 @@ struct MirrorGameView: View {
         let originY = (size.height - side) / 2
         let boardRect = CGRect(x: originX, y: originY, width: side, height: side)
 
-        context.fill(
-            Path(roundedRect: boardRect, cornerRadius: 24),
-            with: .color(QTheme.card)
-        )
+        let beam = session.beam
+        let hitTargets = beam.hitTargets
+
+        context.fill(Path(roundedRect: boardRect, cornerRadius: 24), with: .color(QTheme.card))
         context.stroke(
             Path(roundedRect: boardRect, cornerRadius: 24),
             with: .color(QTheme.stroke),
@@ -200,28 +225,45 @@ struct MirrorGameView: View {
 
                 switch cell {
                 case .empty:
-                    context.fill(Path(roundedRect: rect, cornerRadius: 8), with: .color(Color.white.opacity(0.035)))
+                    context.fill(
+                        Path(roundedRect: rect, cornerRadius: 8),
+                        with: .color(Color.white.opacity(0.035))
+                    )
 
                 case .wall:
-                    context.fill(Path(roundedRect: rect, cornerRadius: 8), with: .color(Color.white.opacity(0.15)))
+                    context.fill(
+                        Path(roundedRect: rect, cornerRadius: 8),
+                        with: .color(Color.white.opacity(0.16))
+                    )
 
-                case .target:
-                    context.fill(Path(roundedRect: rect, cornerRadius: 8), with: .color(QTheme.good.opacity(0.16)))
+                case .target(let color):
+                    let tint = laserColor(color)
+                    let isHit = hitTargets.contains(index)
+                    context.fill(
+                        Path(roundedRect: rect, cornerRadius: 8),
+                        with: .color(tint.opacity(isHit ? 0.32 : 0.12))
+                    )
                     let center = CGPoint(x: rect.midX, y: rect.midY)
-                    let radius = cellSide * 0.26
+                    let radius = cellSide * (isHit ? 0.28 : 0.25)
                     context.stroke(
                         Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
-                        with: .color(QTheme.good),
-                        lineWidth: 3
+                        with: .color(tint),
+                        lineWidth: isHit ? 3.5 : 2.5
                     )
-                    let inner = radius * 0.45
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: center.x - inner, y: center.y - inner, width: inner * 2, height: inner * 2)),
-                        with: .color(QTheme.good)
-                    )
+                    if isHit {
+                        let inner = radius * 0.5
+                        context.fill(
+                            Path(ellipseIn: CGRect(x: center.x - inner, y: center.y - inner, width: inner * 2, height: inner * 2)),
+                            with: .color(tint)
+                        )
+                    }
 
-                case .emitter(let dir):
-                    context.fill(Path(roundedRect: rect, cornerRadius: 8), with: .color(QTheme.accent.opacity(0.16)))
+                case .emitter(let dir, let color):
+                    let tint = laserColor(color)
+                    context.fill(
+                        Path(roundedRect: rect, cornerRadius: 8),
+                        with: .color(tint.opacity(0.15))
+                    )
                     let center = CGPoint(x: rect.midX, y: rect.midY)
                     let d = laserDirs[dir]
                     let step = cellSide * 0.26
@@ -233,54 +275,86 @@ struct MirrorGameView: View {
                     triangle.addLine(to: CGPoint(x: baseCenter.x + perp.x, y: baseCenter.y + perp.y))
                     triangle.addLine(to: CGPoint(x: baseCenter.x - perp.x, y: baseCenter.y - perp.y))
                     triangle.closeSubpath()
-                    context.fill(triangle, with: .color(QTheme.accent))
+                    context.fill(triangle, with: .color(tint))
 
-                case .mirror(let slash):
+                case .mirror(let state):
                     let highlighted = session.hintIndex == index
                     if highlighted {
-                        context.fill(Path(roundedRect: rect, cornerRadius: 8), with: .color(QTheme.warn.opacity(0.25)))
+                        context.fill(
+                            Path(roundedRect: rect, cornerRadius: 8),
+                            with: .color(QTheme.warn.opacity(0.25))
+                        )
                     }
                     var line = Path()
                     let inset = cellSide * 0.2
-                    if slash {
+                    switch state {
+                    case 0:
+                        line.move(to: CGPoint(x: rect.minX + inset, y: rect.midY))
+                        line.addLine(to: CGPoint(x: rect.maxX - inset, y: rect.midY))
+                    case 1:
                         line.move(to: CGPoint(x: rect.minX + inset, y: rect.maxY - inset))
                         line.addLine(to: CGPoint(x: rect.maxX - inset, y: rect.minY + inset))
-                    } else {
+                    case 2:
+                        line.move(to: CGPoint(x: rect.midX, y: rect.minY + inset))
+                        line.addLine(to: CGPoint(x: rect.midX, y: rect.maxY - inset))
+                    default:
                         line.move(to: CGPoint(x: rect.minX + inset, y: rect.minY + inset))
                         line.addLine(to: CGPoint(x: rect.maxX - inset, y: rect.maxY - inset))
                     }
                     context.stroke(
                         line,
                         with: .color(highlighted ? QTheme.warn : Color.white),
-                        style: StrokeStyle(lineWidth: max(3, cellSide * 0.11), lineCap: .round)
+                        style: StrokeStyle(lineWidth: max(3, cellSide * 0.1), lineCap: .round)
                     )
+
+                case .splitter(let slash):
+                    let center = CGPoint(x: rect.midX, y: rect.midY)
+                    let radius = cellSide * 0.3
+                    var diamond = Path()
+                    diamond.move(to: CGPoint(x: center.x, y: center.y - radius))
+                    diamond.addLine(to: CGPoint(x: center.x + radius, y: center.y))
+                    diamond.addLine(to: CGPoint(x: center.x, y: center.y + radius))
+                    diamond.addLine(to: CGPoint(x: center.x - radius, y: center.y))
+                    diamond.closeSubpath()
+                    context.fill(diamond, with: .color(QTheme.warn.opacity(0.18)))
+                    context.stroke(diamond, with: .color(QTheme.warn), lineWidth: max(2, cellSide * 0.07))
+                    var slashLine = Path()
+                    let inner = radius * 0.55
+                    if slash {
+                        slashLine.move(to: CGPoint(x: center.x - inner, y: center.y + inner))
+                        slashLine.addLine(to: CGPoint(x: center.x + inner, y: center.y - inner))
+                    } else {
+                        slashLine.move(to: CGPoint(x: center.x - inner, y: center.y - inner))
+                        slashLine.addLine(to: CGPoint(x: center.x + inner, y: center.y + inner))
+                    }
+                    context.stroke(slashLine, with: .color(QTheme.warn), lineWidth: max(2, cellSide * 0.06))
                 }
             }
         }
 
-        let beam = session.beam
-        if beam.path.count > 1 {
-            var beamPath = Path()
-            for (index, point) in beam.path.enumerated() {
-                let position = CGPoint(
-                    x: originX + (CGFloat(point.c) + 0.5) * cellSide,
-                    y: originY + (CGFloat(point.r) + 0.5) * cellSide
-                )
-                if index == 0 {
-                    beamPath.move(to: position)
-                } else {
-                    beamPath.addLine(to: position)
-                }
-            }
+        // Beams
+        for segment in beam.segments {
+            let from = CGPoint(
+                x: originX + (CGFloat(segment.from.c) + 0.5) * cellSide,
+                y: originY + (CGFloat(segment.from.r) + 0.5) * cellSide
+            )
+            let to = CGPoint(
+                x: originX + (CGFloat(segment.to.c) + 0.5) * cellSide,
+                y: originY + (CGFloat(segment.to.r) + 0.5) * cellSide
+            )
+            var line = Path()
+            line.move(to: from)
+            line.addLine(to: to)
+            let tint = laserColor(segment.color)
             context.stroke(
-                beamPath,
-                with: .color(QTheme.accent.opacity(0.35)),
-                style: StrokeStyle(lineWidth: max(7, cellSide * 0.22), lineCap: .round, lineJoin: .round)
+                line,
+                with: .color(tint.opacity(0.32)),
+                style: StrokeStyle(lineWidth: max(7, cellSide * 0.22), lineCap: .round)
             )
             context.stroke(
-                beamPath,
-                with: .color(QTheme.accent),
-                style: StrokeStyle(lineWidth: max(2.5, cellSide * 0.09), lineCap: .round, lineJoin: .round)
+                line,
+                with: .color(tint),
+                style: StrokeStyle(lineWidth: max(2.5, cellSide * 0.085), lineCap: .round)
             )
         }
     }
@@ -297,12 +371,27 @@ struct MirrorGameView: View {
         }
     }
 
+    private var helpCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("إزاي المرايا بتلف؟")
+                .font(.caption.weight(.bold))
+                .foregroundColor(.white)
+            Text("كل ضغطة بتلف المرآة 45°: «—» تعكس الشعاع العمودي وتعدّي الأفقي، «/» و«\\» بيحوّلوا الشعاع 90°، «|» تعكس الأفقي وتعدّي العمودي. الماسة الذهبية بتقسّم الشعاع لاتجاهين — وصّل كل الأهداف.")
+                .font(.caption2)
+                .foregroundColor(QTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .cardStyle(radius: 16)
+    }
+
     private var solvedCard: some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundColor(QTheme.good)
-                Text("وصل الشعاع للمرمى!")
+                Text("كل الأهداف اتوصلت!")
                     .font(.subheadline.weight(.bold))
                     .foregroundColor(.white)
                 Spacer()
