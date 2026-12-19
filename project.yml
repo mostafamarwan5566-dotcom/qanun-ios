@@ -9,8 +9,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     ENABLE_BITCODE: "NO"
-    MARKETING_VERSION: "1.2.1"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "1.3.0"
+    CURRENT_PROJECT_VERSION: "5"
 
 targets:
   Qanun:
@@ -37,8 +37,8 @@ targets:
       properties:
         CFBundleDisplayName: قانون
         CFBundleName: Qanun
-        CFBundleShortVersionString: "1.2.1"
-        CFBundleVersion: "4"
+        CFBundleShortVersionString: "1.3.0"
+        CFBundleVersion: "5"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

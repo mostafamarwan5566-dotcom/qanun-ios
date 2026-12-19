@@ -17,6 +17,8 @@ struct HomeView: View {
     @State private var showTutorial = false
     @State private var showEncyclopedia = false
     @State private var showPracticeChooser = false
+    @State private var showMirrorHome = false
+    @State private var mirrorLaunch: MirrorLaunch?
 
     @AppStorage("mirror.bestLevel") private var mirrorBest = 0
     @AppStorage("weight.bestLevel") private var weightBest = 0
@@ -32,59 +34,22 @@ struct HomeView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     hero
-                    sectionTitle("قانون — لعبة اكتشاف القواعد")
-                    statsRow
-                    endlessCard
-
-                    HStack(spacing: 12) {
-                        dailyCard
-                        practiceCard
-                    }
-
-                    HStack(spacing: 12) {
-                        tutorialButton
-                        encyclopediaButton
-                    }
-
-                    sectionTitle("ألعاب تانية — كلها لانهائية")
-                    modeCard(
-                        .mirror,
-                        title: "مرايا",
-                        subtitle: "لف المرايات ووصّل شعاع الليزر للمرمى الأخضر",
-                        icon: "arrow.triangle.turn.up.right.diamond.fill",
-                        tint: QTheme.accent,
-                        best: mirrorBest > 0 ? "أعلى مستوى: \(mirrorBest)" : "لسه ما لعبتش"
-                    )
-                    modeCard(
-                        .weight,
-                        title: "وزن",
-                        subtitle: "موازين متوازنة: استنتج مين الأثقل ومين الأخف بالمنطق",
-                        icon: "scalemass.fill",
-                        tint: QTheme.accent2,
-                        best: weightBest > 0 ? "أعلى مستوى: \(weightBest)" : "لسه ما لعبتش"
-                    )
-                    modeCard(
-                        .pulse,
-                        title: "نبض",
-                        subtitle: "احفظ النمط وطبّق التحويل المطلوب من دماغك",
-                        icon: "waveform.path.ecg",
-                        tint: QTheme.good,
-                        best: pulseBest > 0 ? "أعلى مستوى: \(pulseBest)" : "لسه ما لعبتش"
-                    )
-                    modeCard(
-                        .trick,
-                        title: "خدعة",
-                        subtitle: "قاعدة بتتغير كل ثانية — اختار بسرعة وغلّب دماغك",
-                        icon: "bolt.fill",
-                        tint: QTheme.warn,
-                        best: trickBest > 0 ? "أفضل نتيجة: \(trickBest)" : "لسه ما لعبتش"
-                    )
-
+                    journeyCard
+                    quickRow
+                    sectionTitle("ألعاب إضافية")
+                    extraGames
+                    qanunExtras
                     footerNote
                 }
                 .padding(16)
                 .padding(.bottom, 24)
             }
+        }
+        .fullScreenCover(isPresented: $showMirrorHome) {
+            MirrorHomeView()
+        }
+        .fullScreenCover(item: $mirrorLaunch) { launch in
+            MirrorGameView(mode: launch.mode)
         }
         .fullScreenCover(item: $activeConfig) { config in
             GameView(config: config)
@@ -92,7 +57,7 @@ struct HomeView: View {
         .fullScreenCover(item: $extraMode) { mode in
             switch mode {
             case .mirror:
-                MirrorGameView()
+                MirrorGameView(mode: .endless)
             case .weight:
                 WeightGameView()
             case .pulse:
@@ -128,7 +93,20 @@ struct HomeView: View {
     // MARK: - Hero
 
     private var hero: some View {
-        VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("قانون")
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(QTheme.accent2)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(QTheme.accent2.opacity(0.14), in: Capsule())
+                Text("لعبة الذكاء الإبداعية")
+                    .font(.caption)
+                    .foregroundColor(QTheme.muted)
+                Spacer()
+            }
+
             HStack(spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -140,28 +118,27 @@ struct HomeView: View {
                             )
                         )
                         .frame(width: 62, height: 62)
-                    Text("ق")
-                        .font(.system(size: 38, weight: .black))
+                    Image(systemName: "sun.max.fill")
+                        .font(.system(size: 30, weight: .bold))
                         .foregroundColor(.white)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("قانون")
+                    Text("مرايا")
                         .font(.system(size: 38, weight: .black, design: .rounded))
                         .foregroundColor(.white)
-                    Text("خمس ألعاب ذكاء في تطبيق واحد")
-                        .font(.subheadline.weight(.semibold))
+                    Text("رحلة الضوء")
+                        .font(.subheadline.weight(.bold))
                         .foregroundColor(QTheme.accent)
                 }
                 Spacer()
             }
 
-            Text("اكتشف القانون المخفي من المثالين، وجّه شعاع الليزر بالمرايا، وازن الأوزان بالمنطق، احفظ النمط وطبّق التحويل، وغلّب الخدعة السريعة — كل الألعاب بتتولّد لحظيًا وملهاش نهاية ومفيش فيها تكرار.")
+            Text("لعبة ألغاز إبداعية: لفّ المرايا، قسّم الشعاع بالماسات الذهبية، وصّل الألوان للأهداف، وتخطَّ المرايا المقفولة — 50 مرحلة في 5 فصول بتحديات جديدة، ولانهائي وتحدي يومي.")
                 .font(.footnote)
                 .foregroundColor(QTheme.muted)
-                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, 8)
+        .padding(.top, 6)
     }
 
     private func sectionTitle(_ text: String) -> some View {
@@ -174,64 +151,65 @@ struct HomeView: View {
         .padding(.top, 4)
     }
 
-    // MARK: - Stats
+    // MARK: - Journey
 
-    private var statsRow: some View {
-        HStack(spacing: 8) {
-            statTile(title: "قانون", value: "\(progress.bestScore)", tint: QTheme.warn)
-            statTile(title: "مرايا", value: "\(mirrorBest)", tint: QTheme.accent)
-            statTile(title: "وزن", value: "\(weightBest)", tint: QTheme.accent2)
-            statTile(title: "نبض", value: "\(pulseBest)", tint: QTheme.good)
-        }
-    }
-
-    private func statTile(title: String, value: String, tint: Color) -> some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.footnote.weight(.heavy))
-                .foregroundColor(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(title)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(QTheme.muted)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(QTheme.row, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    // MARK: - Qanun actions
-
-    private var endlessCard: some View {
+    private var journeyCard: some View {
         Button {
-            activeConfig = GameConfig(mode: .endless, title: "التحدي اللانهائي")
+            showMirrorHome = true
         } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "infinity")
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(width: 54, height: 54)
-                    .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("ابدأ التحدي اللانهائي")
-                        .font(.headline.weight(.heavy))
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 14) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 24, weight: .bold))
                         .foregroundColor(.white)
-                    Text("لغز جديد كل مرة — 3 قلوب ومؤقّت وقوانين مش بتتكرر")
-                        .font(.caption)
-                        .foregroundColor(.white.opacity(0.82))
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 52, height: 52)
+                        .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("ابدأ رحلة الضوء")
+                            .font(.headline.weight(.heavy))
+                            .foregroundColor(.white)
+                        Text("٥ فصول • ٥٠ مرحلة • مقسّمات، ألوان، ومرايا مقفولة")
+                            .font(.caption)
+                            .foregroundColor(.white.opacity(0.85))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    Image(systemName: "arrow.left")
+                        .font(.headline.weight(.bold))
+                        .foregroundColor(.white)
                 }
 
-                Spacer(minLength: 0)
+                HStack(spacing: 10) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.caption2)
+                        Text("\(progress.completedMirrorLevels)/\(MirrorCampaign.totalLevels) مرحلة")
+                            .font(.caption.weight(.bold))
+                    }
+                    HStack(spacing: 4) {
+                        Image(systemName: "star.fill")
+                            .font(.caption2)
+                        Text("\(progress.totalMirrorStars) نجمة")
+                            .font(.caption.weight(.bold))
+                    }
+                    Spacer()
+                }
+                .foregroundColor(.white.opacity(0.9))
 
-                Image(systemName: "arrow.left")
-                    .font(.headline.weight(.bold))
-                    .foregroundColor(.white)
+                GeometryReader { geometry in
+                    let ratio = Double(progress.completedMirrorLevels) / Double(max(1, MirrorCampaign.totalLevels))
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.2))
+                        Capsule()
+                            .fill(Color.white)
+                            .frame(width: max(5, geometry.size.width * CGFloat(min(1, ratio))))
+                    }
+                }
+                .frame(height: 6)
             }
             .padding(18)
             .background(
@@ -247,107 +225,96 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
-    private var dailyCard: some View {
-        Button {
-            activeConfig = GameConfig(mode: .daily(key: todayKey), title: "تحدي اليوم")
-        } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundColor(QTheme.warn)
-                Text("تحدي اليوم")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundColor(.white)
-                Text(DailyKey.display(todayKey))
-                    .font(.caption2)
-                    .foregroundColor(QTheme.muted)
-                Text("أفضل نتيجة: \(progress.dailyBest(for: todayKey))")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundColor(QTheme.warn)
+    private var quickRow: some View {
+        HStack(spacing: 12) {
+            Button {
+                mirrorLaunch = MirrorLaunch(mode: .endless)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "infinity")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(QTheme.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("لانهائي")
+                            .font(.footnote.weight(.bold))
+                            .foregroundColor(.white)
+                        Text(mirrorBest > 0 ? "أعلى مستوى: \(mirrorBest)" : "لغز جديد كل مرة")
+                            .font(.caption2)
+                            .foregroundColor(QTheme.muted)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity)
+                .cardStyle(radius: 16)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .cardStyle(radius: 20)
+            .buttonStyle(.plain)
+
+            Button {
+                mirrorLaunch = MirrorLaunch(mode: .daily(key: todayKey))
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(QTheme.warn)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("تحدي اليوم")
+                            .font(.footnote.weight(.bold))
+                            .foregroundColor(.white)
+                        Text(DailyKey.display(todayKey))
+                            .font(.caption2)
+                            .foregroundColor(QTheme.muted)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity)
+                .cardStyle(radius: 16)
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 
-    private var practiceCard: some View {
-        Button {
-            showPracticeChooser = true
-        } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: "graduationcap")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundColor(QTheme.good)
-                Text("المختبر")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundColor(.white)
-                Text("اختار مستوى")
-                    .font(.caption2)
-                    .foregroundColor(QTheme.muted)
-                Text("بدون مؤقّت ولا قلوب")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundColor(QTheme.good)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .cardStyle(radius: 20)
-        }
-        .buttonStyle(.plain)
-    }
+    // MARK: - Extra games
 
-    private var tutorialButton: some View {
-        Button {
-            showTutorial = true
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "book.fill")
-                    .foregroundColor(QTheme.accent)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("إزاي تلعب؟")
-                        .font(.footnote.weight(.bold))
+    private var extraGames: some View {
+        LazyVGrid(
+            columns: [
+                GridItem(.flexible(), spacing: 12),
+                GridItem(.flexible(), spacing: 12)
+            ],
+            spacing: 12
+        ) {
+            extraCard(.weight, title: "وزن", subtitle: "موازين ومنطق", icon: "scalemass.fill", tint: QTheme.accent2, best: weightBest > 0 ? "أعلى مستوى: \(weightBest)" : "لسه ما لعبتش")
+            extraCard(.pulse, title: "نبض", subtitle: "ذاكرة وتحويل", icon: "waveform.path.ecg", tint: QTheme.good, best: pulseBest > 0 ? "أعلى مستوى: \(pulseBest)" : "لسه ما لعبتش")
+            extraCard(.trick, title: "خدعة", subtitle: "سرعة وتركيز", icon: "bolt.fill", tint: QTheme.warn, best: trickBest > 0 ? "أفضل نتيجة: \(trickBest)" : "لسه ما لعبتش")
+            Button {
+                activeConfig = GameConfig(mode: .endless, title: "قانون: التحدي اللانهائي")
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Image(systemName: "square.stack.3d.up.fill")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(QTheme.accent)
+                    Text("قانون")
+                        .font(.subheadline.weight(.bold))
                         .foregroundColor(.white)
-                    Text("شرح + مثال تفاعلي")
+                    Text("اكتشاف قواعد")
                         .font(.caption2)
                         .foregroundColor(QTheme.muted)
+                    Text("أفضل نتيجة: \(progress.bestScore)")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(QTheme.accent.opacity(0.9))
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .cardStyle(radius: 18)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity)
-            .cardStyle(radius: 18)
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 
-    private var encyclopediaButton: some View {
-        Button {
-            showEncyclopedia = true
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "books.vertical.fill")
-                    .foregroundColor(QTheme.accent2)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("موسوعة القوانين")
-                        .font(.footnote.weight(.bold))
-                        .foregroundColor(.white)
-                    Text("\(progress.discovered.count) من \(RuleFamily.allCases.count) مكتشف")
-                        .font(.caption2)
-                        .foregroundColor(QTheme.muted)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity)
-            .cardStyle(radius: 18)
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Extra modes
-
-    private func modeCard(
+    private func extraCard(
         _ mode: ExtraMode,
         title: String,
         subtitle: String,
@@ -358,41 +325,44 @@ struct HomeView: View {
         Button {
             extraMode = mode
         } label: {
-            HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
                 Image(systemName: icon)
-                    .font(.system(size: 21, weight: .bold))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundColor(tint)
-                    .frame(width: 48, height: 48)
-                    .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.headline.weight(.heavy))
-                        .foregroundColor(.white)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundColor(QTheme.muted)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(best)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundColor(tint.opacity(0.9))
-                }
-
-                Spacer(minLength: 0)
-
-                Image(systemName: "arrow.left")
+                Text(title)
                     .font(.subheadline.weight(.bold))
+                    .foregroundColor(.white)
+                Text(subtitle)
+                    .font(.caption2)
                     .foregroundColor(QTheme.muted)
+                Text(best)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(tint.opacity(0.9))
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
-            .cardStyle(radius: 20)
+            .cardStyle(radius: 18)
         }
         .buttonStyle(.plain)
     }
 
+    private var qanunExtras: some View {
+        HStack(spacing: 8) {
+            PillButton(title: "شرح قانون", icon: "book.fill", tint: QTheme.accent) {
+                showTutorial = true
+            }
+            PillButton(title: "الموسوعة", icon: "books.vertical.fill", tint: QTheme.accent2) {
+                showEncyclopedia = true
+            }
+            PillButton(title: "مختبر", icon: "graduationcap", tint: QTheme.good) {
+                showPracticeChooser = true
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
     private var footerNote: some View {
-        Text("كل جولة بتتولّد من محرّك عشوائي: الأشكال والألوان والقوانين والخرائط كلها جديدة — مفيش تكرار.")
+        Text("مرايا: كل مرحلة بتتولّد ببذرة ثابتة والحل مضمون — مفيش تكرار. باقي الألعاب متاحة كإضافات سريعة.")
             .font(.caption2)
             .foregroundColor(QTheme.muted)
             .multilineTextAlignment(.center)

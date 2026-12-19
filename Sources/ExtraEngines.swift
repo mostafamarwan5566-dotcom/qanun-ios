@@ -113,12 +113,139 @@ func traceBeams(cells: [LaserCell], size: Int) -> BeamResult {
     return BeamResult(segments: segments, hitTargets: hit)
 }
 
+struct MirrorConfig {
+    let size: Int
+    let turns: Int
+    let splitters: Int
+    let secondEmitter: Bool
+    let secondTurns: Int
+    let lockedCount: Int
+    let wallCount: Int
+
+    static func endless(level: Int) -> MirrorConfig {
+        let size: Int
+        if level <= 2 {
+            size = 6
+        } else if level <= 6 {
+            size = 7
+        } else if level <= 12 {
+            size = 8
+        } else {
+            size = 9
+        }
+        let turns = min(9, 2 + level / 2 + (level >= 10 ? 1 : 0))
+        let splitters = level >= 10 ? 2 : (level >= 4 ? 1 : 0)
+        let second = level >= 7
+        let secondTurns = second ? min(4, max(2, turns - 1)) : 0
+        let locked = level >= 18 ? 2 : (level >= 13 ? 1 : 0)
+        return MirrorConfig(
+            size: size,
+            turns: turns,
+            splitters: splitters,
+            secondEmitter: second,
+            secondTurns: secondTurns,
+            lockedCount: locked,
+            wallCount: min(12, 2 + size / 2 + level / 4)
+        )
+    }
+}
+
+enum MirrorCampaign {
+    static let chapterCount = 5
+    static let levelsPerChapter = 10
+    static let chapterTitles = ["أول ضوء", "الانقسام", "الألوان", "المتاهة", "الضوء المكسور"]
+    static let chapterSubtitles = [
+        "مرايا بسيطة وشعاع واحد",
+        "مقسّم الشعاع وأهداف متعددة",
+        "مصدرين إضاءة بألوان مختلفة",
+        "مرايا ذهبية مقفولة ومتاهات",
+        "كل القوى مع بعض — التحدي الأخير",
+    ]
+    static let chapterIcons = ["sun.max.fill", "diamond.fill", "paintpalette.fill", "square.grid.3x3.fill", "sparkles"]
+
+    static var totalLevels: Int { chapterCount * levelsPerChapter }
+
+    static func key(chapter: Int, level: Int) -> String {
+        "\(chapter)-\(level)"
+    }
+
+    static func seed(chapter: Int, level: Int) -> UInt64 {
+        UInt64(700000 + chapter * 1000 + level * 53 + chapter * level * 7)
+    }
+
+    static func config(chapter: Int, level: Int) -> MirrorConfig {
+        let lvl = max(1, min(levelsPerChapter, level))
+        switch chapter {
+        case 0:
+            let size = lvl <= 5 ? 6 : 7
+            let turns = lvl <= 3 ? 2 : (lvl <= 7 ? 3 : 4)
+            return MirrorConfig(
+                size: size,
+                turns: turns,
+                splitters: 0,
+                secondEmitter: false,
+                secondTurns: 0,
+                lockedCount: 0,
+                wallCount: 2 + lvl / 3
+            )
+        case 1:
+            let turns = 3 + (lvl >= 5 ? 1 : 0) + (lvl >= 9 ? 1 : 0)
+            return MirrorConfig(
+                size: 7,
+                turns: turns,
+                splitters: lvl >= 8 ? 2 : 1,
+                secondEmitter: false,
+                secondTurns: 0,
+                lockedCount: 0,
+                wallCount: 3 + lvl / 2
+            )
+        case 2:
+            let size = lvl <= 5 ? 7 : 8
+            let turns = 4 + (lvl >= 6 ? 1 : 0) + (lvl >= 9 ? 1 : 0)
+            return MirrorConfig(
+                size: size,
+                turns: turns,
+                splitters: 1,
+                secondEmitter: lvl >= 2,
+                secondTurns: min(4, 2 + lvl / 4),
+                lockedCount: 0,
+                wallCount: 4 + lvl / 2
+            )
+        case 3:
+            let turns = 5 + (lvl >= 5 ? 1 : 0) + (lvl >= 8 ? 1 : 0)
+            return MirrorConfig(
+                size: 8,
+                turns: turns,
+                splitters: lvl >= 6 ? 2 : 1,
+                secondEmitter: true,
+                secondTurns: 3,
+                lockedCount: lvl >= 6 ? 2 : 1,
+                wallCount: 5 + lvl / 2
+            )
+        default:
+            let size = lvl <= 5 ? 8 : 9
+            let turns = 6 + (lvl >= 4 ? 1 : 0) + (lvl >= 8 ? 1 : 0)
+            return MirrorConfig(
+                size: size,
+                turns: turns,
+                splitters: 2,
+                secondEmitter: true,
+                secondTurns: 4,
+                lockedCount: lvl >= 5 ? 2 : 1,
+                wallCount: 6 + lvl / 2
+            )
+        }
+    }
+}
+
 struct MirrorPuzzle {
     let size: Int
     let cells: [LaserCell]
     let solution: [Int: Int]
+    let locked: Set<Int>
     let emitterIndices: [Int]
     let targetIndices: [Int]
+    let parMoves: Int
     let level: Int
 }
 
@@ -130,25 +257,16 @@ struct MirrorGenerator {
     }
 
     mutating func next(level: Int) -> MirrorPuzzle {
-        let size: Int
-        if level <= 2 {
-            size = 6
-        } else if level <= 6 {
-            size = 7
-        } else if level <= 12 {
-            size = 8
-        } else {
-            size = 9
-        }
+        next(config: MirrorConfig.endless(level: level), level: level)
+    }
 
-        let turns = min(9, 2 + level / 2 + (level >= 10 ? 1 : 0))
-
-        for _ in 0..<180 {
-            if let puzzle = build(size: size, level: level, turns: turns) {
+    mutating func next(config: MirrorConfig, level: Int) -> MirrorPuzzle {
+        for _ in 0..<240 {
+            if let puzzle = build(config: config, level: level) {
                 return puzzle
             }
         }
-        return fallback(size: size, level: level)
+        return fallback(size: max(5, config.size), level: level)
     }
 
     private mutating func randomBorderStart(
@@ -186,10 +304,12 @@ struct MirrorGenerator {
         color: Int,
         turns: Int,
         splitterTurns: Set<Int>,
+        lockedTurns: Set<Int>,
         forbiddenForObjects: Set<Int>
-    ) -> (path: Set<Int>, solution: [Int: Int], targets: [Int], emitters: [Int])? {
+    ) -> (path: Set<Int>, solution: [Int: Int], locked: Set<Int>, targets: [Int], emitters: [Int])? {
         var path = Set<Int>()
         var solution: [Int: Int] = [:]
+        var locked = Set<Int>()
         var targets: [Int] = []
         let emitterIndex = start.0 * size + start.1
         guard cells[emitterIndex] == .empty, !forbiddenForObjects.contains(emitterIndex) else { return nil }
@@ -278,34 +398,47 @@ struct MirrorGenerator {
             } else {
                 let state = slashNext(dir) == newDir ? 0 : 1
                 cells[index] = .mirror(state)
-                solution[index] = state
+                if lockedTurns.contains(segment) {
+                    locked.insert(index)
+                } else {
+                    solution[index] = state
+                }
             }
             dir = newDir
         }
 
         guard !targets.isEmpty else { return nil }
-        return (path, solution, targets, [emitterIndex])
+        return (path, solution, locked, targets, [emitterIndex])
     }
 
-    private mutating func build(size: Int, level: Int, turns: Int) -> MirrorPuzzle? {
+    private mutating func build(config: MirrorConfig, level: Int) -> MirrorPuzzle? {
+        let size = config.size
+        let turns = max(1, config.turns)
         var cells = [LaserCell](repeating: .empty, count: size * size)
         var allPath = Set<Int>()
         var solution: [Int: Int] = [:]
+        var allLocked = Set<Int>()
         var allTargets: [Int] = []
         var allEmitters: [Int] = []
 
         guard let startA = randomBorderStart(size: size, cells: cells, forbidden: []) else { return nil }
 
+        let turnIndices = Array(0..<turns)
         var splitterTurns = Set<Int>()
-        if level >= 4 && turns >= 1 {
-            splitterTurns.insert(Int.random(in: 0..<turns, using: &rng))
-        }
-        if level >= 10 && turns >= 4 && Bool.random(using: &rng) {
-            var second = Int.random(in: 0..<turns, using: &rng)
-            if splitterTurns.contains(second) {
-                second = (second + 1) % turns
+        if config.splitters > 0 {
+            for index in turnIndices.shuffled(using: &rng).prefix(min(config.splitters, turns)) {
+                splitterTurns.insert(index)
             }
-            splitterTurns.insert(second)
+        }
+
+        var lockedTurns = Set<Int>()
+        if config.lockedCount > 0 {
+            let available = turnIndices.filter { !splitterTurns.contains($0) }
+            if !available.isEmpty {
+                for index in available.shuffled(using: &rng).prefix(min(config.lockedCount, available.count)) {
+                    lockedTurns.insert(index)
+                }
+            }
         }
 
         guard let pathA = buildPath(
@@ -315,18 +448,19 @@ struct MirrorGenerator {
             color: 0,
             turns: turns,
             splitterTurns: splitterTurns,
+            lockedTurns: lockedTurns,
             forbiddenForObjects: []
         ) else { return nil }
 
         allPath.formUnion(pathA.path)
         solution.merge(pathA.solution) { _, new in new }
+        allLocked.formUnion(pathA.locked)
         allTargets.append(contentsOf: pathA.targets)
         allEmitters.append(contentsOf: pathA.emitters)
 
-        let wantSecond = level >= 7 && (level >= 10 || Bool.random(using: &rng))
-        if wantSecond {
-            let secondTurns = min(4, max(2, turns - 1))
-            for _ in 0..<30 {
+        if config.secondEmitter {
+            var builtSecond = false
+            for _ in 0..<40 {
                 guard let startB = randomBorderStart(size: size, cells: cells, forbidden: allPath) else { break }
                 var cellsCopy = cells
                 if let pathB = buildPath(
@@ -334,8 +468,9 @@ struct MirrorGenerator {
                     size: size,
                     start: startB,
                     color: 1,
-                    turns: secondTurns,
+                    turns: config.secondTurns,
                     splitterTurns: [],
+                    lockedTurns: [],
                     forbiddenForObjects: allPath
                 ) {
                     cells = cellsCopy
@@ -343,15 +478,16 @@ struct MirrorGenerator {
                     solution.merge(pathB.solution) { _, new in new }
                     allTargets.append(contentsOf: pathB.targets)
                     allEmitters.append(contentsOf: pathB.emitters)
+                    builtSecond = true
                     break
                 }
             }
+            if !builtSecond { return nil }
         }
 
-        let wallCount = min(12, 2 + size / 2 + level / 4)
         var placedWalls = 0
         var attempts = 0
-        while placedWalls < wallCount && attempts < 90 {
+        while placedWalls < config.wallCount && attempts < 120 {
             attempts += 1
             let index = Int.random(in: 0..<(size * size), using: &rng)
             if cells[index] == .empty && !allPath.contains(index) {
@@ -367,25 +503,31 @@ struct MirrorGenerator {
         for index in solution.keys {
             scrambled[index] = .mirror(Int.random(in: 0...1, using: &rng))
         }
+
+        var par = solution.keys.filter { index in
+            if case .mirror(let state) = scrambled[index] {
+                return state != solution[index]
+            }
+            return false
+        }.count
+        if par == 0, let firstIndex = solution.keys.sorted().first, case .mirror(let state) = scrambled[firstIndex] {
+            scrambled[firstIndex] = .mirror(1 - state)
+            par = 1
+        }
+
         let scrambledResult = traceBeams(cells: scrambled, size: size)
         if allTargets.allSatisfy({ scrambledResult.hitTargets.contains($0) }) {
-            if let firstIndex = solution.keys.sorted().first {
-                for _ in 0..<4 {
-                    scrambled[firstIndex] = .mirror(Int.random(in: 0...1, using: &rng))
-                    let retry = traceBeams(cells: scrambled, size: size)
-                    if !allTargets.allSatisfy({ retry.hitTargets.contains($0) }) { break }
-                }
-            }
-            let finalCheck = traceBeams(cells: scrambled, size: size)
-            if allTargets.allSatisfy({ finalCheck.hitTargets.contains($0) }) { return nil }
+            return nil
         }
 
         return MirrorPuzzle(
             size: size,
             cells: scrambled,
             solution: solution,
+            locked: allLocked,
             emitterIndices: allEmitters,
             targetIndices: allTargets,
+            parMoves: max(1, par),
             level: level
         )
     }
@@ -403,8 +545,10 @@ struct MirrorGenerator {
             size: side,
             cells: cells,
             solution: [mirrorIndex: 1],
+            locked: [],
             emitterIndices: [emitter],
             targetIndices: [target],
+            parMoves: 1,
             level: level
         )
     }

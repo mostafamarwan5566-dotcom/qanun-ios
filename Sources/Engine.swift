@@ -53,6 +53,7 @@ final class ProgressStore: ObservableObject {
     @Published private(set) var bestStreak: Int
     @Published private(set) var discovered: Set<String>
     @Published private(set) var dailyScores: [String: Int]
+    @Published private(set) var mirrorStars: [String: Int]
 
     private let defaults = UserDefaults.standard
 
@@ -63,6 +64,7 @@ final class ProgressStore: ObservableObject {
         static let bestStreak = "qanun.bestStreak"
         static let discovered = "qanun.discovered"
         static let daily = "qanun.dailyScores"
+        static let mirrorStars = "qanun.mirrorStars"
     }
 
     private init() {
@@ -76,6 +78,42 @@ final class ProgressStore: ObservableObject {
         } else {
             dailyScores = [:]
         }
+        if let savedStars = defaults.dictionary(forKey: Keys.mirrorStars) as? [String: Int] {
+            mirrorStars = savedStars
+        } else {
+            mirrorStars = [:]
+        }
+    }
+
+    func mirrorStars(chapter: Int, level: Int) -> Int {
+        mirrorStars[MirrorCampaign.key(chapter: chapter, level: level)] ?? 0
+    }
+
+    func isMirrorLevelUnlocked(chapter: Int, level: Int) -> Bool {
+        let index = chapter * MirrorCampaign.levelsPerChapter + level
+        if index <= 1 { return true }
+        if level > 1 {
+            return mirrorStars(chapter: chapter, level: level - 1) > 0
+        }
+        return chapter > 0 && mirrorStars(chapter: chapter - 1, level: MirrorCampaign.levelsPerChapter) > 0
+    }
+
+    func recordMirrorResult(chapter: Int, level: Int, stars: Int, moves: Int) {
+        let key = MirrorCampaign.key(chapter: chapter, level: level)
+        var updated = mirrorStars
+        if stars > (updated[key] ?? 0) {
+            updated[key] = stars
+            mirrorStars = updated
+            defaults.set(updated, forKey: Keys.mirrorStars)
+        }
+    }
+
+    var totalMirrorStars: Int {
+        mirrorStars.values.reduce(0, +)
+    }
+
+    var completedMirrorLevels: Int {
+        mirrorStars.values.filter { $0 > 0 }.count
     }
 
     func recordDiscovered(_ family: RuleFamily) {
