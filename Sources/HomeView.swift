@@ -1,12 +1,27 @@
 import SwiftUI
 
+enum ExtraMode: String, Identifiable {
+    case mirror
+    case weight
+    case pulse
+    case trick
+
+    var id: String { rawValue }
+}
+
 struct HomeView: View {
     @EnvironmentObject private var progress: ProgressStore
 
     @State private var activeConfig: GameConfig?
+    @State private var extraMode: ExtraMode?
     @State private var showTutorial = false
     @State private var showEncyclopedia = false
     @State private var showPracticeChooser = false
+
+    @AppStorage("mirror.bestLevel") private var mirrorBest = 0
+    @AppStorage("weight.bestLevel") private var weightBest = 0
+    @AppStorage("pulse.bestLevel") private var pulseBest = 0
+    @AppStorage("trick.bestScore") private var trickBest = 0
 
     private var todayKey: String { DailyKey.today() }
 
@@ -15,8 +30,9 @@ struct HomeView: View {
             AppBackground()
 
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 14) {
                     hero
+                    sectionTitle("قانون — لعبة اكتشاف القواعد")
                     statsRow
                     endlessCard
 
@@ -25,7 +41,45 @@ struct HomeView: View {
                         practiceCard
                     }
 
-                    secondaryRow
+                    HStack(spacing: 12) {
+                        tutorialButton
+                        encyclopediaButton
+                    }
+
+                    sectionTitle("ألعاب تانية — كلها لانهائية")
+                    modeCard(
+                        .mirror,
+                        title: "مرايا",
+                        subtitle: "لف المرايات ووصّل شعاع الليزر للمرمى الأخضر",
+                        icon: "arrow.triangle.turn.up.right.diamond.fill",
+                        tint: QTheme.accent,
+                        best: mirrorBest > 0 ? "أعلى مستوى: \(mirrorBest)" : "لسه ما لعبتش"
+                    )
+                    modeCard(
+                        .weight,
+                        title: "وزن",
+                        subtitle: "موازين متوازنة: استنتج مين الأثقل ومين الأخف بالمنطق",
+                        icon: "scalemass.fill",
+                        tint: QTheme.accent2,
+                        best: weightBest > 0 ? "أعلى مستوى: \(weightBest)" : "لسه ما لعبتش"
+                    )
+                    modeCard(
+                        .pulse,
+                        title: "نبض",
+                        subtitle: "احفظ النمط وطبّق التحويل المطلوب من دماغك",
+                        icon: "waveform.path.ecg",
+                        tint: QTheme.good,
+                        best: pulseBest > 0 ? "أعلى مستوى: \(pulseBest)" : "لسه ما لعبتش"
+                    )
+                    modeCard(
+                        .trick,
+                        title: "خدعة",
+                        subtitle: "قاعدة بتتغير كل ثانية — اختار بسرعة وغلّب دماغك",
+                        icon: "bolt.fill",
+                        tint: QTheme.warn,
+                        best: trickBest > 0 ? "أفضل نتيجة: \(trickBest)" : "لسه ما لعبتش"
+                    )
+
                     footerNote
                 }
                 .padding(16)
@@ -34,6 +88,18 @@ struct HomeView: View {
         }
         .fullScreenCover(item: $activeConfig) { config in
             GameView(config: config)
+        }
+        .fullScreenCover(item: $extraMode) { mode in
+            switch mode {
+            case .mirror:
+                MirrorGameView()
+            case .weight:
+                WeightGameView()
+            case .pulse:
+                PulseGameView()
+            case .trick:
+                TrickGameView()
+            }
         }
         .sheet(isPresented: $showTutorial) {
             TutorialView()
@@ -82,14 +148,14 @@ struct HomeView: View {
                     Text("قانون")
                         .font(.system(size: 38, weight: .black, design: .rounded))
                         .foregroundColor(.white)
-                    Text("لعبة اكتشاف القوانين اللانهائية")
+                    Text("خمس ألعاب ذكاء في تطبيق واحد")
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(QTheme.accent)
                 }
                 Spacer()
             }
 
-            Text("قانون مخفي بيحوّل الشكل — مهمتك تكتشفه من المثالين وتطبّقه قبل ما عقلك يصدّق الغلط. كل لغز بيتولّد لحظيًا: مفيش شكل ولا قانون بيتكرر.")
+            Text("اكتشف القانون المخفي من المثالين، وجّه شعاع الليزر بالمرايا، وازن الأوزان بالمنطق، احفظ النمط وطبّق التحويل، وغلّب الخدعة السريعة — كل الألعاب بتتولّد لحظيًا وملهاش نهاية ومفيش فيها تكرار.")
                 .font(.footnote)
                 .foregroundColor(QTheme.muted)
                 .multilineTextAlignment(.leading)
@@ -98,18 +164,24 @@ struct HomeView: View {
         .padding(.top, 8)
     }
 
+    private func sectionTitle(_ text: String) -> some View {
+        HStack {
+            Text(text)
+                .font(.footnote.weight(.bold))
+                .foregroundColor(QTheme.muted)
+            Spacer()
+        }
+        .padding(.top, 4)
+    }
+
     // MARK: - Stats
 
     private var statsRow: some View {
         HStack(spacing: 8) {
-            statTile(title: "أفضل نتيجة", value: "\(progress.bestScore)", tint: QTheme.warn)
-            statTile(title: "أعلى مستوى", value: "\(progress.bestLevel)", tint: QTheme.accent)
-            statTile(title: "ألغاز محلولة", value: "\(progress.totalSolved)", tint: QTheme.good)
-            statTile(
-                title: "قوانين مكتشفة",
-                value: "\(progress.discovered.count)/\(RuleFamily.allCases.count)",
-                tint: QTheme.accent2
-            )
+            statTile(title: "قانون", value: "\(progress.bestScore)", tint: QTheme.warn)
+            statTile(title: "مرايا", value: "\(mirrorBest)", tint: QTheme.accent)
+            statTile(title: "وزن", value: "\(weightBest)", tint: QTheme.accent2)
+            statTile(title: "نبض", value: "\(pulseBest)", tint: QTheme.good)
         }
     }
 
@@ -131,7 +203,7 @@ struct HomeView: View {
         .background(QTheme.row, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    // MARK: - Main actions
+    // MARK: - Qanun actions
 
     private var endlessCard: some View {
         Button {
@@ -225,56 +297,102 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
-    private var secondaryRow: some View {
-        HStack(spacing: 12) {
-            Button {
-                showTutorial = true
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "book.fill")
-                        .foregroundColor(QTheme.accent)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("إزاي تلعب؟")
-                            .font(.footnote.weight(.bold))
-                            .foregroundColor(.white)
-                        Text("شرح + مثال تفاعلي")
-                            .font(.caption2)
-                            .foregroundColor(QTheme.muted)
-                    }
-                    Spacer(minLength: 0)
+    private var tutorialButton: some View {
+        Button {
+            showTutorial = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "book.fill")
+                    .foregroundColor(QTheme.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("إزاي تلعب؟")
+                        .font(.footnote.weight(.bold))
+                        .foregroundColor(.white)
+                    Text("شرح + مثال تفاعلي")
+                        .font(.caption2)
+                        .foregroundColor(QTheme.muted)
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity)
-                .cardStyle(radius: 18)
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
-
-            Button {
-                showEncyclopedia = true
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "books.vertical.fill")
-                        .foregroundColor(QTheme.accent2)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("موسوعة القوانين")
-                            .font(.footnote.weight(.bold))
-                            .foregroundColor(.white)
-                        Text("\(progress.discovered.count) من \(RuleFamily.allCases.count) مكتشف")
-                            .font(.caption2)
-                            .foregroundColor(QTheme.muted)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity)
-                .cardStyle(radius: 18)
-            }
-            .buttonStyle(.plain)
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .cardStyle(radius: 18)
         }
+        .buttonStyle(.plain)
+    }
+
+    private var encyclopediaButton: some View {
+        Button {
+            showEncyclopedia = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "books.vertical.fill")
+                    .foregroundColor(QTheme.accent2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("موسوعة القوانين")
+                        .font(.footnote.weight(.bold))
+                        .foregroundColor(.white)
+                    Text("\(progress.discovered.count) من \(RuleFamily.allCases.count) مكتشف")
+                        .font(.caption2)
+                        .foregroundColor(QTheme.muted)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .cardStyle(radius: 18)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Extra modes
+
+    private func modeCard(
+        _ mode: ExtraMode,
+        title: String,
+        subtitle: String,
+        icon: String,
+        tint: Color,
+        best: String
+    ) -> some View {
+        Button {
+            extraMode = mode
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundColor(tint)
+                    .frame(width: 48, height: 48)
+                    .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.headline.weight(.heavy))
+                        .foregroundColor(.white)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundColor(QTheme.muted)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(best)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(tint.opacity(0.9))
+                }
+
+                Spacer(minLength: 0)
+
+                Image(systemName: "arrow.left")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundColor(QTheme.muted)
+            }
+            .padding(14)
+            .cardStyle(radius: 20)
+        }
+        .buttonStyle(.plain)
     }
 
     private var footerNote: some View {
-        Text("كل جولة بتتولّد من محرّك قوانين عشوائي: الأشكال والألوان وأدوارها والقاعدة نفسها كلها جديدة — مفيش تكرار.")
+        Text("كل جولة بتتولّد من محرّك عشوائي: الأشكال والألوان والقوانين والخرائط كلها جديدة — مفيش تكرار.")
             .font(.caption2)
             .foregroundColor(QTheme.muted)
             .multilineTextAlignment(.center)
